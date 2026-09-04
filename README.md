@@ -1,4 +1,4 @@
-# EGRA-Net: Edge-Gated Reverse-Attention Network for Breast Ultrasound Lesion Segmentation
+# EGRA-Net
 
 Reference implementation of **EGRA-Net**, accompanying the paper *currently under review*.
 This repository is shared for reviewer verification and reproducibility.
