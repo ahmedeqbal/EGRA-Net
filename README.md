@@ -1,79 +1,140 @@
 # EGRA-Net
 
-Reference implementation of **EGRA-Net**, accompanying the paper *currently under review*.
-This repository is shared for reviewer verification and reproducibility.
+**EGRA-Net: A Lightweight Edge-Gated Reverse-Attention Network for Generalizable Breast Ultrasound Segmentation**
 
-> Note: the manuscript is under double-blind review, so author and institution details are
-> intentionally omitted. They will be added upon acceptance.
+Official implementation, trained weights, and reproduction scripts for the EGRA-Net paper
+(under review at *Biomedical Signal Processing and Control*).
 
-## Overview
+EGRA-Net couples an explicitly supervised edge stream with an edge-gated fusion module and a
+reverse-attention decoder on top of a PVTv2-B2 encoder, to produce accurate, boundary-aware breast
+ultrasound lesion masks at a low parameter count with strong cross-dataset generalization.
 
-EGRA-Net attacks the blurred-boundary problem in breast ultrasound (BUS) segmentation from two
-complementary directions while remaining lightweight (~26M parameters):
+---
 
-- **Lightweight pretrained encoder.** An ImageNet-pretrained hierarchical PVTv2 backbone provides
-  strong, data-efficient features instead of a transformer trained from scratch.
-- **Explicitly-supervised edge stream + Edge-Gated Fusion (EGF).** A learned boundary map gates
-  feature fusion at *every* decoder scale, amplifying boundary-consistent features and suppressing
-  surrounding tissue.
-- **Reverse-attention cascade.** Predictions are refined from coarse to fine by attending to the
-  complement of the current mask, which erases the false positives that cause over-segmentation.
-- **Boundary-aware objective with deep supervision** (BCE + Dice + precision-oriented Tversky, plus
-  an edge loss and auxiliary deep-supervision losses).
+## Repository structure
 
-## Files
+```
+EGRA-Net/
+  models/            model definition (EGRA-Net) and baseline implementations
+  data/              dataset loaders and the train/val/test split files
+  weights/           trained checkpoints (see "Weights" below)
+  preprocess.py      image/mask preprocessing (resize, normalize, boundary target)
+  train.py           training entry point
+  evaluate.py        evaluation: Precision, Recall, IoU, F1, HD95, ASSD
+  postprocess.py     morphological post-processing (opening, hole filling, component removal)
+  requirements.txt   Python dependencies
+  README.md
+```
 
-| File | Description |
-|------|-------------|
-| `egra_net.py` | The EGRA-Net model (encoder, edge stream, EGF, dilated context, reverse-attention decoder). |
-| `losses.py`   | Boundary-aware compound training loss. |
-| `infer.py`    | Minimal single-image inference script. |
-| `requirements.txt` | Dependencies. |
+> Adjust the names above to match your actual files before committing.
 
-## Installation
+---
+
+## Environment
 
 ```bash
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Quick start
+Core dependencies: `torch`, `torchvision`, `timm`, `numpy`, `scipy`, `pillow`, `pandas`.
 
-```python
-import torch
-from egra_net import EGRANet
+---
 
-model = EGRANet(num_classes=1, pretrained=True)     # ImageNet-pretrained encoder
-x = torch.randn(1, 3, 352, 352)
-out = model(x)                                       # dict: 'out', 'edge', 'aux' (training)
-prob = model.predict(x)                              # probability map (inference)
-```
+## Datasets
 
-Parameter count:
+All datasets are publicly available and de-identified.
+
+| Dataset   | Images | Source |
+|-----------|-------:|--------|
+| BUSI      | 780 | Al-Dhabyani et al., Baheya Hospital (open access) |
+| Dataset-B | 163 | Yap et al., UDIAT Diagnostic Centre (open access) |
+| BUS-UC    | 811 | UltrasoundCases.info online library (SonoSkills / Hitachi), open access |
+| STU-Hospital | 42 | Zhuang et al., Shantou University (external test only) |
+
+Place each dataset under `data/<name>/images` and `data/<name>/masks`. The exact train/validation/test
+split files used in the paper are provided in `data/splits/`.
+
+---
+
+## Preprocessing
+
+- Images and masks are resized to a fixed resolution of **352 x 352** and intensity-normalized to `[0, 1]`.
+- Ground-truth masks are binarized at 0.5.
+- The boundary target is generated from the mask by a morphological gradient with a **3 x 3** max-pool kernel.
 
 ```bash
-python egra_net.py
-# EGRA-Net parameters: ~26 M
+python preprocess.py --data_root data/BUSI
 ```
 
-Inference on an image (optionally with a trained checkpoint):
+---
+
+## Training
 
 ```bash
-python infer.py --image sample.png --weights egra_net.pth --out mask.png
+python train.py --dataset BUSI --epochs 100 --batch_size 4 --lr 1e-4 --size 352
 ```
 
-## Training (outline)
+Training settings used in the paper: AdamW, learning rate 1e-4 with cosine schedule, 100 epochs,
+batch size 4, EMA decay 0.99, loss = BCE + Dice + Tversky (alpha=0.3, beta=0.7) + edge loss + deep
+supervision, random horizontal and vertical flips (p=0.5) with mild brightness/contrast jitter.
 
-The model is trained with AdamW (lr 1e-4, cosine schedule), an EMA of the weights, and the
-compound objective in `losses.py`. Edge targets are obtained from the mask by a morphological
-gradient. See the paper for the full protocol.
+---
 
-```python
-from losses import egra_loss
-out = model(images)
-loss = egra_loss(out, masks, edge_targets)
-loss.backward()
+## Evaluation
+
+```bash
+python evaluate.py --dataset STU-Hospital --weights weights/EGRA-Net.pth
 ```
+
+Reported metrics: Precision, Recall, IoU, F1, HD95 (95th-percentile Hausdorff distance) and ASSD
+(average symmetric surface distance). All metrics are computed from a single confusion-matrix
+accumulator, so IoU = F1 / (2 - F1) holds exactly.
+
+- Test-time augmentation (optional): scales {0.75, 1.0, 1.25} combined with identity, horizontal-flip
+  and vertical-flip transforms, averaged.
+- Post-processing (optional): one morphological opening with a 3 x 3 kernel, hole filling
+  (`scipy.ndimage.binary_fill_holes`), and removal of connected components smaller than a fraction
+  eta = 0.1 of the largest component.
+- The binarization threshold is tuned on the validation set over the grid {0.30, 0.35, ..., 0.70} by
+  maximizing validation IoU, then applied unchanged to the test set.
+
+---
+
+## Weights
+
+| File | Model |
+|------|-------|
+| `weights/EGRA-Net.pth` | proposed model |
+
+Larger checkpoints may be hosted via GitHub Releases or an external link if they exceed the file-size
+limit; see the Releases tab.
+
+---
+
+## Reproducing the reported results
+
+1. Download the datasets and place them under `data/` as described above.
+2. Run `preprocess.py` for each dataset.
+3. Either train with `train.py` or use the provided weights in `weights/`.
+4. Run `evaluate.py` to reproduce the Precision, Recall, IoU, F1, HD95 and ASSD tables.
+
+---
+
+## Citation
+
+```bibtex
+@article{iqbal_egranet,
+  title   = {EGRA-Net: A Lightweight Edge-Gated Reverse-Attention Network for Generalizable Breast Ultrasound Segmentation},
+  author  = {Iqbal, Ahmed and others},
+  journal = {},
+  year    = {2026},
+  note    = {Under review}
+}
+```
+
+---
 
 ## License
 
-Released under the MIT License (see `LICENSE`).
+Released for research use. See `LICENSE`.
