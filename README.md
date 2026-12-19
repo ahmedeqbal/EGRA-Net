@@ -3,7 +3,7 @@
 **EGRA-Net: A Lightweight Edge-Gated Reverse-Attention Network for Generalizable Breast Ultrasound Segmentation**
 
 Official implementation, trained weights, and reproduction scripts for the EGRA-Net paper
-(under review at *Biomedical Signal Processing and Control*).
+(under review at **).
 
 EGRA-Net couples an explicitly supervised edge stream with an edge-gated fusion module and a
 reverse-attention decoder on top of a PVTv2-B2 encoder, to produce accurate, boundary-aware breast
